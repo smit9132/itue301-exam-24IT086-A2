@@ -38,7 +38,7 @@ export default function App() {
                 <Suspense
                   fallback={
                     <p className="notice" role="status">
-                      Loading doctor tools…
+                      Loading doctor tools...
                     </p>
                   }
                 >

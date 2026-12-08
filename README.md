@@ -113,14 +113,21 @@ Booking request fields are `doctorId`, `date` (`YYYY-MM-DD`), `timeSlot`, and `v
 
 MediSlot follows Richardson Maturity Model **Level 2**: resources have separate URLs and use HTTP verbs and status codes to express operations and outcomes. It does not expose hypermedia controls or links, so it is not Level 3.
 
-## Lazy loading
+## Task 2: API Consumption, Lazy Loading and Measured Performance
 
-`DoctorPanel` is imported with `React.lazy` and rendered under `Suspense`. Because the provided GitHub repository was empty, no pre-change bundle existed to measure.
+- `VITE_API_URL` configures the API client. `MyAppointmentsPage` loads appointments in `useEffect()` with a Bearer token and maintains appointment, loading, and error state.
+- Status and visit-type filters combine on the fetched array without another request. A 401 logs the patient out and redirects to `/`; cancellation updates the current array from the PATCH response.
+- `BookAppointmentPage` posts to the appointments endpoint and displays the returned appointment number or server error.
+- `DoctorPanel` uses `React.lazy` and `Suspense`; its fallback is `Loading doctor tools...`. The production build emits a separate DoctorPanel chunk.
 
-| Build output | Before lazy loading | Current lazy-loaded build |
+The eager baseline was measured by temporarily replacing the lazy import with a static import and building with the same Vite version. Then the lazy implementation was restored and built again. Sizes below are the actual Vite JavaScript raw and gzip outputs:
+
+| Build mode | Main JavaScript bundle (raw / gzip) | Separate DoctorPanel chunk (raw / gzip) |
 | --- | --- | --- |
-| Main JavaScript bundle (raw / gzip) | No baseline build existed | 277.71 kB / 88.02 kB |
-| DoctorPanel chunk (raw / gzip) | Not applicable | 0.75 kB / 0.39 kB |
+| Before lazy loading (eager import) | 277.07 kB / 87.63 kB | Included in main bundle |
+| After lazy loading | 277.71 kB / 88.02 kB | 0.75 kB / 0.39 kB |
+
+The panel is deferred to its own chunk, but its small placeholder size means the lazy loader makes the entry bundle about 0.64 kB larger in this measurement. The purpose verified here is deferred loading, not a reduction in total transferred code.
 
 Use the browser Network panel to confirm the DoctorPanel chunk is requested when opening `/doctor`, not on the initial route. To capture Slow 3G evidence, open DevTools → Network, choose **Slow 3G** in the throttling menu, clear the Network log, navigate to `/doctor`, and capture the Network panel showing the chunk request and throttle setting.
 
