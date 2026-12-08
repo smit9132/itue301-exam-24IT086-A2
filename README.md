@@ -1,0 +1,162 @@
+# MediSlot Clinic Appointment Booking System
+
+MediSlot is a React and Express clinic appointment application. Patients can register, sign in, book in-person or video visits, filter their appointments, and cancel a booked slot. Doctor access is role-protected and appointment status updates are available through the API.
+
+## Requirements
+
+- Node.js 20 or newer
+- MongoDB Community Server or a MongoDB connection string
+- Git
+
+   ## Technology stack
+
+   - Frontend: React, Vite, React Router
+   - Backend: Node.js, Express
+   - Database: MongoDB, Mongoose
+   - Authentication: bcrypt, JSON Web Tokens
+   - Caching: node-cache
+   - Background processing: Node.js EventEmitter
+
+   ## Install and run
+
+   ### Backend
+
+   1. Navigate to `backend` and install dependencies:
+
+   ```powershell
+      Set-Location backend
+   npm install
+   ```
+
+   2. The local `backend/.env` is generated for this workspace and is git-ignored. For another checkout, copy `backend/.env.example` to `backend/.env` and set `MONGO_URI`, `JWT_SECRET`, and `PORT`. `MONGO_URI` defaults to `mongodb://127.0.0.1:27017/medislot`.
+   3. Start the backend with either required command:
+
+   ```powershell
+      node server.js
+      ```
+
+      Or:
+
+      ```powershell
+      npm start
+      ```
+
+   4. Seeding is optional and separate from starting the server:
+
+      ```powershell
+      npm run seed
+      ```
+
+   ### Frontend
+
+   In a second terminal:
+
+   ```powershell
+   Set-Location frontend
+   npm install
+   npm run dev
+   ```
+
+   The frontend reads `VITE_API_URL` from the root `.env` when present; its default is `http://localhost:5000/api/v1`.
+
+   Patients can create their own accounts from the sign-in page. To seed a doctor login, set `SEED_DOCTOR_EMAIL` and `SEED_DOCTOR_PASSWORD` in `backend/.env`.
+
+   The seed command creates three doctors, including one unavailable doctor, and upserts the optional doctor login. Run `npm run seed` from `backend` after configuring MongoDB.
+
+   ## Task 1: React Component Architecture, Routing and State
+
+   - `AuthContext` exposes `user`, `token`, and `role`, with `login()` and `logout()`.
+   - `ProtectedRoute` sends unauthenticated users to `/`; the doctor-only `/doctor` route redirects other roles to `/my-appointments`.
+   - `NavBar` and the four React Router routes link the login, booking, appointment-list, and lazy-loaded doctor pages.
+   - `AppointmentCard` displays appointment details, formats dates as `DD/MM/YYYY`, maps each status to a badge colour, and calls `onCancel(appointmentNo)` only for booked appointments.
+   - The booking form controls doctor, date, time slot, and visit type with React state; its payable fee is derived during render, with video visits charged at 80% of the consultation fee.
+
+## Useful checks
+
+```powershell
+cd backend
+npm test
+npm run check
+```
+
+```powershell
+cd frontend
+npm run build
+```
+
+## Verification performed
+
+- `npm test`: 3 focused rule tests passed; all backend JavaScript files passed `node --check`.
+- `npm run build`: succeeded and emitted a separate `DoctorPanel` chunk.
+- A live API smoke run against a new local `medislot` database verified patient registration/login and role ignoring, unauthorized access, backend fee calculation, duplicate (`409`) and unavailable (`400`) bookings, patient-only appointment lists, owner-only cancellation, cancelled-slot reuse, status transitions, doctor login/authorization, and cache miss/hit/invalidation.
+- Browser checks verified the combined status/visit filters make no extra API requests, patients are redirected away from `/doctor`, and the doctor panel loads for a doctor account.
+- The backend log showed each appointment POST returning `201` before its corresponding `[REMINDER] done` log.
+
+## API
+
+All routes are prefixed with `/api/v1`. Protected routes require `Authorization: Bearer <JWT>`.
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| POST | `/auth/register` | Public | Register a patient |
+| POST | `/auth/login` | Public | Login and receive a one-hour JWT |
+| GET | `/doctors` | Public | List doctors; response includes `X-Cache: MISS` or `HIT` |
+| PATCH | `/doctors/:id` | Doctor | Update doctor details; invalidates the doctor-list cache |
+| POST | `/appointments` | Patient | Book an appointment |
+| GET | `/appointments/my` | Patient | List the signed-in patient's appointments |
+| PATCH | `/appointments/:id/cancel` | Owner patient | Cancel a booked appointment |
+| PATCH | `/appointments/:id/status` | Doctor | Move appointment one state forward |
+
+Booking request fields are `doctorId`, `date` (`YYYY-MM-DD`), `timeSlot`, and `visitType` (`in-person` or `video`). The API calculates fees itself. Video visits cost 80% of the doctor's consultation fee, rounded to the nearest whole unit.
+
+## API maturity
+
+MediSlot follows Richardson Maturity Model **Level 2**: resources have separate URLs and use HTTP verbs and status codes to express operations and outcomes. It does not expose hypermedia controls or links, so it is not Level 3.
+
+## Lazy loading
+
+`DoctorPanel` is imported with `React.lazy` and rendered under `Suspense`. Because the provided GitHub repository was empty, no pre-change bundle existed to measure.
+
+| Build output | Before lazy loading | Current lazy-loaded build |
+| --- | --- | --- |
+| Main JavaScript bundle (raw / gzip) | No baseline build existed | 277.71 kB / 88.02 kB |
+| DoctorPanel chunk (raw / gzip) | Not applicable | 0.75 kB / 0.39 kB |
+
+Use the browser Network panel to confirm the DoctorPanel chunk is requested when opening `/doctor`, not on the initial route. To capture Slow 3G evidence, open DevTools → Network, choose **Slow 3G** in the throttling menu, clear the Network log, navigate to `/doctor`, and capture the Network panel showing the chunk request and throttle setting.
+
+## Cache response-time measurements
+
+The doctors endpoint caches its MongoDB result for 60 seconds under `doctors:all`. These initial local measurements were collected from six HTTP requests to the running MongoDB-backed API (Node.js `fetch`, using a doctor update to invalidate between `MISS` requests). They are environment-specific; repeat in Postman or Thunder Client for submission evidence. Do not compare a cached result after expiry or before doctor-cache invalidation.
+
+| Request | Cache header | Actual response time (ms) |
+| --- | --- | --- |
+| MISS 1 | `MISS` | 2.57 |
+| MISS 2 | `MISS` | 2.44 |
+| MISS 3 | `MISS` | 2.35 |
+| HIT 1 | `HIT` | 0.83 |
+| HIT 2 | `HIT` | 1.03 |
+| HIT 3 | `HIT` | 0.62 |
+| Average MISS / HIT | — | 2.45 / 0.83 |
+
+Average formula: sum the three response times for each header value and divide by three. After a successful doctor update, the next doctors request should be `MISS` and include the updated doctor data.
+
+## Event-driven reminder
+
+After an appointment is saved, the API emits `appointment-booked`. A single process-local listener logs reminder start and completion two seconds apart. The response is not held open for this simulated reminder; confirm the POST completion log occurs before `[REMINDER] done`.
+
+## Scaling analysis
+
+`node-cache` is process-local, so three backend instances can return different cached doctor lists; use shared Redis for cross-instance caching and invalidation. An in-process `EventEmitter` is likewise local to one process; use a shared pub/sub system or durable message broker for reminders. Two requests can both pass the slot-clash read before either saves, so enforce slot uniqueness atomically with a suitable database-level constraint or transaction strategy. Stateless API instances can then scale independently while shared state and work coordination live in external services.
+
+## Screenshot evidence checklist
+
+Capture genuine evidence from a running app and real API/database interactions:
+
+- [ ] My Appointments page with appointment cards and both filters
+- [ ] POST appointment response with HTTP 201
+- [ ] Duplicate appointment response with HTTP 409
+- [ ] Separate DoctorPanel build chunk
+- [ ] Browser DevTools Network panel with Slow 3G and lazy DoctorPanel chunk load
+- [ ] Doctors endpoint responses showing `X-Cache: MISS` and `HIT`
+- [ ] POST response/logger ordering before `[REMINDER] done`
+- [ ] Saved Appointment document in MongoDB

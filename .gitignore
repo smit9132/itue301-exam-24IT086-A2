@@ -1,0 +1,16 @@
+node_modules/
+**/node_modules/
+.env
+**/.env
+*.log
+logs/
+dist/
+coverage/
+*.pdf
+!24IT086_SetB_Report.pdf
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.zip
+.DS_Store
