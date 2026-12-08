@@ -109,6 +109,8 @@ All routes are prefixed with `/api/v1`. Protected routes require `Authorization:
 
 Booking request fields are `doctorId`, `date` (`YYYY-MM-DD`), `timeSlot`, and `visitType` (`in-person` or `video`). The API calculates fees itself. Video visits cost 80% of the doctor's consultation fee, rounded to the nearest whole unit.
 
+The authentication middleware verifies Bearer JWTs and exposes only `{ id, role }` on `req.user`; JWT metadata and other claims are not forwarded. Invalid, expired, or incomplete tokens receive `401 Unauthorized`.
+
 ## API maturity
 
 MediSlot follows Richardson Maturity Model **Level 2**: resources have separate URLs and use HTTP verbs and status codes to express operations and outcomes. It does not expose hypermedia controls or links, so it is not Level 3.
