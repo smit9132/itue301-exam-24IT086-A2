@@ -86,11 +86,12 @@ npm run build
 
 ## Verification performed
 
-- `npm test`: 13 tests passed, covering business rules, authentication claims, Mongoose schemas, request validation, and database error responses.
-- `node --check`: all 24 backend JavaScript files passed syntax validation.
+- `npm test`: 14 tests passed, covering business rules, authentication claims, Mongoose schemas, request validation, database errors, and reminder error handling.
+- `node --check`: all 25 backend JavaScript files passed syntax validation.
 - `npm run build`: succeeded and emitted a separate `DoctorPanel` chunk.
 - A live API smoke run against a new local `medislot` database verified patient registration/login and role ignoring, unauthorized access, backend fee calculation, duplicate (`409`) and unavailable (`400`) bookings, patient-only appointment lists, owner-only cancellation, cancelled-slot reuse, status transitions, doctor login/authorization, and cache miss/hit/invalidation.
 - Task 4 API checks against local MongoDB verified seed count, unavailable and missing doctor responses, server-calculated fees, `201`/`409` booking outcomes, cancellation and slot reuse, forward-only status changes, populated/sorted patient appointments, and safe validation, duplicate-key, and cast-error responses.
+- Task 5 API checks verified cache `MISS`/`HIT`, PATCH invalidation and updated availability, and a `201` booking response in 6.81 ms. The request logger recorded `5.48 ms` before `[REMINDER] done`; a simulated listener failure was caught and logged.
 - Browser checks verified the combined status/visit filters make no extra API requests, patients are redirected away from `/doctor`, and the doctor panel loads for a doctor account.
 - The backend log showed each appointment POST returning `201` before its corresponding `[REMINDER] done` log.
 
@@ -146,27 +147,32 @@ Use the browser Network panel to confirm the DoctorPanel chunk is requested when
 
 ## Cache response-time measurements
 
-The doctors endpoint caches its MongoDB result for 60 seconds under `doctors:all`. These initial local measurements were collected from six HTTP requests to the running MongoDB-backed API (Node.js `fetch`, using a doctor update to invalidate between `MISS` requests). They are environment-specific; repeat in Postman or Thunder Client for submission evidence. Do not compare a cached result after expiry or before doctor-cache invalidation.
+The doctors endpoint caches its MongoDB result for 60 seconds under `doctors:all`. These local measurements were collected from six HTTP requests to the MongoDB-backed API using Node.js `fetch`; each HIT immediately followed its MISS, and doctor updates invalidated the cache between subsequent MISS requests. Timings are environment-specific; repeat in Postman or Thunder Client for submission evidence.
 
 | Request | Cache header | Actual response time (ms) |
 | --- | --- | --- |
-| MISS 1 | `MISS` | 2.57 |
-| MISS 2 | `MISS` | 2.44 |
-| MISS 3 | `MISS` | 2.35 |
-| HIT 1 | `HIT` | 0.83 |
-| HIT 2 | `HIT` | 1.03 |
-| HIT 3 | `HIT` | 0.62 |
-| Average MISS / HIT | — | 2.45 / 0.83 |
+| MISS 1 | `MISS` | 7.02 |
+| MISS 2 | `MISS` | 3.93 |
+| MISS 3 | `MISS` | 3.63 |
+| HIT 1 | `HIT` | 1.85 |
+| HIT 2 | `HIT` | 1.72 |
+| HIT 3 | `HIT` | 1.59 |
+| Average MISS / HIT | — | 4.86 / 1.72 |
 
-Average formula: sum the three response times for each header value and divide by three. After a successful doctor update, the next doctors request should be `MISS` and include the updated doctor data.
+Average formula: sum the three response times for each header value and divide by three. In this run, the average HIT was about 65% faster than the average MISS because it avoided the MongoDB read.
 
 ## Event-driven reminder
 
-After an appointment is saved, the API emits `appointment-booked`. A single process-local listener logs reminder start and completion two seconds apart. The response is not held open for this simulated reminder; confirm the POST completion log occurs before `[REMINDER] done`.
+After an appointment is saved, the API emits `appointment-booked` with the appointment number, doctor name, date, and time slot. `server.js` registers the shared listener once; it logs reminder start and completion about two seconds apart. The asynchronous listener catches and logs its own errors. The response is not held open for this simulated reminder; confirm the POST completion log occurs before `[REMINDER] done`.
 
 ## Scaling analysis
 
-`node-cache` is process-local, so three backend instances can return different cached doctor lists; use shared Redis for cross-instance caching and invalidation. An in-process `EventEmitter` is likewise local to one process; use a shared pub/sub system or durable message broker for reminders. Two requests can both pass the slot-clash read before either saves, so enforce slot uniqueness atomically with a suitable database-level constraint or transaction strategy. Stateless API instances can then scale independently while shared state and work coordination live in external services.
+With three MediSlot instances behind a load balancer:
+
+- Each in-process `node-cache` can disagree or serve stale doctor data after another instance updates it; replace it with shared Redis and invalidate `doctors:all` there.
+- An in-process `EventEmitter` sends reminders only within the instance that received the booking, so use a shared durable queue (such as RabbitMQ) and separate workers for reminder delivery.
+- Two instances can pass the slot-clash check simultaneously; use an atomic unique active-slot reservation or transaction, and release the reservation on cancellation.
+- Keep API instances stateless: share persistence, cache, and queued work externally so any instance can serve a request without relying on process-local state.
 
 ## Screenshot evidence checklist
 
