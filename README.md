@@ -86,9 +86,11 @@ npm run build
 
 ## Verification performed
 
-- `npm test`: 3 focused rule tests passed; all backend JavaScript files passed `node --check`.
+- `npm test`: 13 tests passed, covering business rules, authentication claims, Mongoose schemas, request validation, and database error responses.
+- `node --check`: all 24 backend JavaScript files passed syntax validation.
 - `npm run build`: succeeded and emitted a separate `DoctorPanel` chunk.
 - A live API smoke run against a new local `medislot` database verified patient registration/login and role ignoring, unauthorized access, backend fee calculation, duplicate (`409`) and unavailable (`400`) bookings, patient-only appointment lists, owner-only cancellation, cancelled-slot reuse, status transitions, doctor login/authorization, and cache miss/hit/invalidation.
+- Task 4 API checks against local MongoDB verified seed count, unavailable and missing doctor responses, server-calculated fees, `201`/`409` booking outcomes, cancellation and slot reuse, forward-only status changes, populated/sorted patient appointments, and safe validation, duplicate-key, and cast-error responses.
 - Browser checks verified the combined status/visit filters make no extra API requests, patients are redirected away from `/doctor`, and the doctor panel loads for a doctor account.
 - The backend log showed each appointment POST returning `201` before its corresponding `[REMINDER] done` log.
 
@@ -132,6 +134,15 @@ The eager baseline was measured by temporarily replacing the lazy import with a 
 The panel is deferred to its own chunk, but its small placeholder size means the lazy loader makes the entry bundle about 0.64 kB larger in this measurement. The purpose verified here is deferred loading, not a reduction in total transferred code.
 
 Use the browser Network panel to confirm the DoctorPanel chunk is requested when opening `/doctor`, not on the initial route. To capture Slow 3G evidence, open DevTools → Network, choose **Slow 3G** in the throttling menu, clear the Network log, navigate to `/doctor`, and capture the Network panel showing the chunk request and throttle setting.
+
+## Task 4: MongoDB + Mongoose Schema Design, Validation and Business Rules
+
+- `User`, `Doctor`, and `Appointment` use timestamped Mongoose schemas with the required fields, enums, defaults, and validation rules. `Appointment` defines the doctor/date/time-slot and patient/date compound indexes.
+- The seed script upserts three doctors, including an unavailable doctor. MongoDB connects using `MONGO_URI`.
+- Appointment booking validates doctor availability and occupied slots, calculates the fee on the server, generates an appointment number, and returns `201` after saving. Cancelled slots can be booked again.
+- Cancellation is restricted to booked appointments. Doctor status updates allow only the next transition from `booked` through `completed`; skipped and backward transitions return `400`.
+- The patient's appointment list uses `req.user.id`, sorts newest first, and populates the doctor's name and specialization.
+- Database validation, duplicate-key, and cast errors return safe JSON responses with `400`, `409`, and `400` respectively, without exposing raw database details.
 
 ## Cache response-time measurements
 

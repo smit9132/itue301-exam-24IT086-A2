@@ -10,10 +10,20 @@ export function errorHandler(error, req, res, next) {
     return next(error);
   }
 
-  if (error.name === 'ValidationError' || error.name === 'CastError') {
+  if (error.name === 'ValidationError') {
     return res.status(400).json({
       success: false,
-      message: error.message,
+      message: 'Validation failed.',
+      errors: Object.values(error.errors || {}).map(
+        (validationError) => validationError.message
+      ),
+    });
+  }
+
+  if (error.name === 'CastError') {
+    return res.status(400).json({
+      success: false,
+      message: `Invalid value for ${error.path || 'a database field'}.`,
     });
   }
 

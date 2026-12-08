@@ -3,6 +3,8 @@ import { TIME_SLOTS, VISIT_TYPES } from '../models/Appointment.js';
 
 export default function validateAppointment(req, res, next) {
   const { doctorId, date, timeSlot, visitType } = req.body;
+  const resolvedVisitType =
+    visitType === undefined ? 'in-person' : visitType;
   const validDate =
     typeof date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(date) &&
@@ -13,7 +15,7 @@ export default function validateAppointment(req, res, next) {
     !mongoose.isValidObjectId(doctorId) ||
     !validDate ||
     !TIME_SLOTS.includes(timeSlot) ||
-    !VISIT_TYPES.includes(visitType)
+    !VISIT_TYPES.includes(resolvedVisitType)
   ) {
     return res.status(400).json({
       success: false,
@@ -26,7 +28,7 @@ export default function validateAppointment(req, res, next) {
     doctorId,
     date: new Date(`${date}T00:00:00.000Z`),
     timeSlot,
-    visitType,
+    visitType: resolvedVisitType,
   };
   return next();
 }

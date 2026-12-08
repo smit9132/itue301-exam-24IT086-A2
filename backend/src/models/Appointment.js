@@ -35,7 +35,12 @@ const appointmentSchema = new mongoose.Schema(
     },
     date: { type: Date, required: true },
     timeSlot: { type: String, enum: TIME_SLOTS, required: true },
-    visitType: { type: String, enum: VISIT_TYPES, required: true },
+    visitType: {
+      type: String,
+      enum: VISIT_TYPES,
+      default: 'in-person',
+      required: true,
+    },
     fee: { type: Number, min: 0, required: true },
     status: {
       type: String,
